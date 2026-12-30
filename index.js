@@ -2666,9 +2666,34 @@ app.get('/auth/discord/callback', async (req, res) => {
         redirect_uri: DISCORD_REDIRECT_URI
       })
     });
-    const tokenData = await tokenRes.json();
+    const tokenContentType = tokenRes.headers.get('content-type') || '(missing)';
+    const tokenResponseText = await tokenRes.text();
+    let tokenData;
+
+    try {
+      tokenData = JSON.parse(tokenResponseText);
+    } catch (parseErr) {
+      // Do not log the full response: keep diagnostics bounded and redact common secrets.
+      const safePreview = tokenResponseText
+        .slice(0, 240)
+        .replace(/(access_token|refresh_token|client_secret|code)(["'\\s:=]+)[^"'\\s&,<]+/gi, '$1$2[REDACTED]');
+      console.error('[discord oauth] token response was not valid JSON:', {
+        status: tokenRes.status,
+        statusText: tokenRes.statusText,
+        contentType: tokenContentType,
+        responseUrl: tokenRes.url,
+        preview: safePreview
+      });
+      return redirectWithError('Discord devolvió una respuesta inesperada. Intentá de nuevo más tarde');
+    }
+
     if (!tokenRes.ok) {
-      console.error('[discord oauth] token exchange failed:', tokenData);
+      console.error('[discord oauth] token exchange failed:', {
+        status: tokenRes.status,
+        contentType: tokenContentType,
+        error: tokenData.error || null,
+        errorDescription: tokenData.error_description || null
+      });
       return redirectWithError('No se pudo validar con Discord');
     }
 
